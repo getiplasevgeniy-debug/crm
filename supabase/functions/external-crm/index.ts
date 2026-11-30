@@ -273,12 +273,14 @@ async function listAgents() {
     select: 'id,name,email,role,status',
   });
   if (!Array.isArray(agents)) throw new Error('Target CRM returned invalid agents');
-  return agents.filter((a: { status?: string }) => a.status === 'active' || !a.status).map((a: { id: string; name: string; email?: string; role?: string }) => ({
-    id: a.id,
-    name: a.name,
-    email: a.email ?? null,
-    role: a.role ?? null,
-  }));
+  return agents
+    .filter((a: { name?: string; role?: string }) => !isAdminAgent(a))
+    .map((a: { id: string; name: string; email?: string; role?: string }) => ({
+      id: a.id,
+      name: a.name,
+      email: a.email ?? null,
+      role: a.role ?? null,
+    }));
 }
 
 function dateRangeFromBody(body: Record<string, unknown>): { from?: string; to?: string } {

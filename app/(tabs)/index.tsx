@@ -99,8 +99,8 @@ export default function ManagersScreen() {
       const map = new Map<string, string>();
       for (const a of agents) map.set(a.id, a.name);
       setAgentMap(map);
-    } catch {
-      // silently ignore — agents list is optional
+    } catch (agentError) {
+      setError(agentError instanceof Error ? `Не удалось загрузить агентов второй CRM: ${agentError.message}` : 'Не удалось загрузить агентов второй CRM.');
     } finally {
       setAgentsLoading(false);
     }
@@ -132,6 +132,7 @@ export default function ManagersScreen() {
     setSelectedAgentId(null);
     setAgentPickerOpen(false);
     setModalVisible(true);
+    void fetchAgents();
   };
 
   const openEdit = (m: Manager) => {
@@ -145,6 +146,7 @@ export default function ManagersScreen() {
     setSelectedAgentId(m.external_agent_id || null);
     setAgentPickerOpen(false);
     setModalVisible(true);
+    void fetchAgents();
   };
 
   const handleSave = async () => {
