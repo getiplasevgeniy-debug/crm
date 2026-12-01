@@ -171,6 +171,22 @@ async function updateLocalLead(id: string, values: Record<string, unknown>) {
   if (!response.ok) throw new Error('Local lead update failed');
 }
 
+// Second CRM stores statuses in English; Russian labels broke its status validation,
+// so leads arrived with no status. We write English and map back for display.
+const SECOND_CRM_STATUS_TO_RU: Record<string, string> = {
+  'New': 'Новый',
+  'In Work': 'В работе',
+  'Deposit': 'Депозит',
+  'Invalid': 'Не валид',
+  'No Answer': 'Нет ответа',
+};
+
+function normalizeStatus(status: unknown): string {
+  if (typeof status !== 'string' || !status.trim()) return '';
+  const trimmed = status.trim();
+  return SECOND_CRM_STATUS_TO_RU[trimmed] || trimmed;
+}
+
 async function syncLead(body: Record<string, unknown>) {
   requireConfiguration();
   const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -191,7 +207,7 @@ async function syncLead(body: Record<string, unknown>) {
     name,
     email,
     phone,
-    status: 'Новый',
+    status: 'New',
     agent_id: agentId,
     created_at: applicationDate,
     notes: lostWith ? `С кем потерял: ${lostWith}` : null,
@@ -405,8 +421,10 @@ async function buildAnalytics(leads: LocalLead[], includeAllAgents: boolean) {
     const agentName = agentNames.get(agentId);
     if (!agentName) continue;
     const summary = summaries.get(agentId) || makeAnalyticsSummary(agentId, agentName);
-    const currentStatus = contact?.status || '';
-    const statuses = historyByContact.get(lead.external_contact_id) || (currentStatus ? [currentStatus] : []);
+    const currentStatus = normalizeStatus(contact?.status);
+    const statuses = (historyByContact.get(lead.external_contact_id) || (currentStatus ? [currentStatus] : []))
+      .map(normalizeStatus)
+      .filter(Boolean);
     summary.total += 1;
     for (const status of statuses) summary.statuses[status] = (summary.statuses[status] || 0) + 1;
     summaries.set(agentId, summary);
@@ -487,7 +505,7 @@ async function dailyTransferred(body: Record<string, unknown>) {
       id: lead.id,
       name: maskName(lead.name),
       application_date: lead.created_at,
-      status: contact?.status || 'Неизвестно',
+      status: normalizeStatus(contact?.status) || 'Неизвестно',
       agent_name: lead.external_agent_id
         ? lead.external_agent_id === adminAgentId
           ? 'Администратор'
