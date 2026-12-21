@@ -13,6 +13,7 @@ const targetCrmIntegrationKey = Deno.env.get('TARGET_CRM_INTEGRATION_KEY');
 const targetAnonKey = Deno.env.get('TARGET_SUPABASE_ANON_KEY') || targetServiceRoleKey;
 const currentUrl = Deno.env.get('SUPABASE_URL');
 const currentServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+const currentAnonKey = Deno.env.get('SUPABASE_ANON_KEY') || currentServiceRoleKey;
 const vapidSubject = Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@example.com';
 
 function json(data: unknown, status = 200) {
@@ -24,17 +25,26 @@ function json(data: unknown, status = 200) {
 
 type AuthInfo = { authenticated: boolean; isAdmin: boolean; userId: string | null };
 
-function getAuthInfo(request: Request): AuthInfo {
+async function getAuthInfo(request: Request): Promise<AuthInfo> {
   const authorization = request.headers.get('Authorization');
   const token = authorization?.replace(/^Bearer\s+/i, '');
-  if (!token) return { authenticated: false, isAdmin: false, userId: null };
-  const payload = token.split('.')[1];
-  if (!payload) return { authenticated: false, isAdmin: false, userId: null };
+  if (!token || !currentUrl || !currentAnonKey) return { authenticated: false, isAdmin: false, userId: null };
+
   try {
-    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
-    const authenticated = claims?.role === 'authenticated' && typeof claims?.sub === 'string';
-    const admin = authenticated && claims?.app_metadata?.role === 'admin';
-    return { authenticated, isAdmin: admin, userId: claims?.sub ?? null };
+    const response = await fetch(`${currentUrl}/auth/v1/user`, {
+      headers: {
+        apikey: currentAnonKey,
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!response.ok) return { authenticated: false, isAdmin: false, userId: null };
+    const user = await response.json();
+    const authenticated = typeof user?.id === 'string';
+    return {
+      authenticated,
+      isAdmin: authenticated && user.app_metadata?.role === 'admin',
+      userId: authenticated ? user.id : null,
+    };
   } catch {
     return { authenticated: false, isAdmin: false, userId: null };
   }
@@ -624,11 +634,131 @@ async function myAnalytics(authInfo: AuthInfo, body: Record<string, unknown>) {
   return buildAnalytics(leads, false);
 }
 
+type ActivityRecord = Record<string, unknown>;
+
+const activityTables = ['activities', 'activity_logs', 'activity_log', 'contact_activities'];
+
+function nestedName(value: unknown): string | null {
+  if (!value || typeof value !== 'object') return null;
+  const name = (value as { name?: unknown }).name;
+  return typeof name === 'string' && name.trim() ? name.trim() : null;
+}
+
+function recordString(record: ActivityRecord, keys: string[]): string | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
+}
+
+function activityClientName(record: ActivityRecord): string | null {
+  const direct = recordString(record, ['contact_name', 'client_name', 'customer_name', 'lead_name']);
+  if (direct) return direct;
+  for (const key of ['contact', 'client', 'customer', 'lead']) {
+    const name = nestedName(record[key]);
+    if (name) return name;
+  }
+  return null;
+}
+
+function activityAgentName(record: ActivityRecord, agentNames: Map<string, string>): string | null {
+  const direct = recordString(record, ['agent_name', 'manager_name', 'user_name', 'author_name']);
+  if (direct) return direct;
+  for (const key of ['agent', 'manager', 'user', 'author']) {
+    const name = nestedName(record[key]);
+    if (name) return name;
+  }
+  const agentId = recordString(record, ['agent_id', 'manager_id', 'user_id', 'author_id']);
+  return agentId ? agentNames.get(agentId) || null : null;
+}
+
+function activityTimestamp(record: ActivityRecord): string | null {
+  const raw = recordString(record, ['created_at', 'occurred_at', 'timestamp', 'date', 'createdAt', 'updated_at']);
+  if (!raw || Number.isNaN(Date.parse(raw))) return null;
+  return new Date(raw).toISOString();
+}
+
+function activityAction(record: ActivityRecord): string {
+  const raw = recordString(record, ['activity_type', 'event_type', 'type', 'action', 'kind'])?.toLowerCase() || '';
+  if (raw.includes('telegram')) return 'Написал клиенту в Telegram';
+  if (raw.includes('whatsapp')) return 'Написал клиенту в WhatsApp';
+  if (raw.includes('call') || raw.includes('phone') || raw.includes('звон')) return 'Позвонил клиенту';
+  if (raw.includes('comment') || raw.includes('note')) return 'Добавил комментарий';
+  if (raw.includes('message')) return 'Написал клиенту';
+  if (raw.includes('status')) return 'Изменил статус клиента';
+  if (raw.includes('assign')) return 'Изменил менеджера клиента';
+  return 'Совершил действие';
+}
+
+async function fetchActivityRecords(): Promise<ActivityRecord[]> {
+  let lastError: unknown = null;
+  const records: ActivityRecord[] = [];
+
+  for (const table of activityTables) {
+    try {
+      const rows = await callCrmData({
+        op: 'select',
+        table,
+        select: '*',
+        order: 'created_at.desc',
+        limit: 500,
+      });
+      records.push(...(rows as ActivityRecord[]));
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  if (records.length === 0 && lastError) throw lastError;
+  return records;
+}
+
+async function activities(body: Record<string, unknown>) {
+  requireConfiguration();
+  const { from, to } = dateRangeFromBody(body);
+  const [records, agents] = await Promise.all([
+    fetchActivityRecords(),
+    callCrmData({ op: 'select', table: 'agents', select: 'id,name' }).catch(() => []),
+  ]);
+  const agentNames = new Map<string, string>(
+    (agents as Array<{ id?: unknown; name?: unknown }>)
+      .filter((agent) => typeof agent.id === 'string' && typeof agent.name === 'string')
+      .map((agent) => [agent.id as string, agent.name as string]),
+  );
+  const seen = new Set<string>();
+
+  return records
+    .map((record, index) => {
+      const occurredAt = activityTimestamp(record);
+      const agentName = activityAgentName(record, agentNames);
+      if (!occurredAt || !agentName) return null;
+      const clientName = activityClientName(record);
+      const recordId = recordString(record, ['id', 'activity_id']) || `${agentName}-${occurredAt}-${index}`;
+      return {
+        id: recordId,
+        action: activityAction(record),
+        client_name: clientName ? maskName(clientName) : 'Клиент',
+        manager_name: agentName,
+        occurred_at: occurredAt,
+      };
+    })
+    .filter((item): item is { id: string; action: string; client_name: string; manager_name: string; occurred_at: string } => {
+      if (!item || seen.has(item.id)) return false;
+      if (from && item.occurred_at < from) return false;
+      if (to && item.occurred_at >= to) return false;
+      seen.add(item.id);
+      return true;
+    })
+    .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
+    .slice(0, 200);
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response(null, { status: 200, headers: corsHeaders });
 
   try {
-    const authInfo = getAuthInfo(request);
+    const authInfo = await getAuthInfo(request);
     if (!authInfo.authenticated) return json({ error: 'Not authorized' }, 403);
     const body = await request.json();
     let result;
@@ -637,6 +767,9 @@ Deno.serve(async (request) => {
     } else if (body.action === 'analytics') {
       if (!authInfo.isAdmin) return json({ error: 'Admin only' }, 403);
       result = await analytics(body);
+    } else if (body.action === 'activities') {
+      if (!authInfo.isAdmin) return json({ error: 'Admin only' }, 403);
+      result = await activities(body);
     } else if (body.action === 'daily_transferred') {
       if (!authInfo.isAdmin) return json({ error: 'Admin only' }, 403);
       result = await dailyTransferred(body);

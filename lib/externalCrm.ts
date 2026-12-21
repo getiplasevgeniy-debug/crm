@@ -160,3 +160,20 @@ export async function fetchExternalAnalytics(from?: string, to?: string): Promis
     throw new Error('Внешняя CRM вернула некорректную аналитику');
   return result as ExternalAnalyticsResponse;
 }
+
+export type ExternalActivity = {
+  id: string;
+  action: string;
+  client_name: string;
+  manager_name: string;
+  occurred_at: string;
+};
+
+export async function fetchExternalActivities(from?: string, to?: string): Promise<ExternalActivity[]> {
+  const payload: Record<string, unknown> = { action: 'activities' };
+  if (from) payload.from = from;
+  if (to) payload.to = to;
+  const result = await callExternalCrm(payload);
+  if (!Array.isArray(result)) throw new Error('Внешняя CRM вернула некорректную активность');
+  return result as ExternalActivity[];
+}

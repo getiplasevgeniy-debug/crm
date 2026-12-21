@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { Users, ArrowDownCircle, Gift, Wallet, BarChart3, UserPlus, LineChart, UsersRound, Bell, Target } from 'lucide-react-native';
+import { Activity, Users, ArrowDownCircle, Gift, Wallet, BarChart3, UserPlus, LineChart, UsersRound, Bell, Target } from 'lucide-react-native';
 import { colors } from '@/lib/theme';
 import { useAuth } from '@/lib/auth';
 
@@ -122,6 +122,17 @@ export default function TabLayout() {
           name="audit"
           options={{ href: null }}
         />
+      )}
+      {isAdmin ? (
+        <Tabs.Screen
+          name="activity"
+          options={{
+            title: 'Активность',
+            tabBarIcon: ({ size, color }) => <Activity size={size} color={color} />,
+          }}
+        />
+      ) : (
+        <Tabs.Screen name="activity" options={{ href: null }} />
       )}
     </Tabs>
   );
