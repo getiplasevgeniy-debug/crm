@@ -636,7 +636,35 @@ async function myAnalytics(authInfo: AuthInfo, body: Record<string, unknown>) {
 
 type ActivityRecord = Record<string, unknown>;
 
-const activityTables = ['activities', 'activity_logs', 'activity_log', 'contact_activities', 'contact_activity', 'actions', 'crm_activities'];
+const activityTables = [
+  'activities',
+  'activity',
+  'activity_logs',
+  'activity_log',
+  'activity_history',
+  'activity_events',
+  'contact_activities',
+  'contact_activity',
+  'contact_events',
+  'contact_timeline',
+  'actions',
+  'events',
+  'event_logs',
+  'interaction_logs',
+  'interactions',
+  'communications',
+  'messages',
+  'calls',
+  'notes',
+  'contact_notes',
+  'contact_calls',
+  'audit_logs',
+  'audit_events',
+  'user_activity',
+  'user_activities',
+  'manager_activities',
+  'crm_activities',
+];
 
 function nestedName(value: unknown): string | null {
   if (!value || typeof value !== 'object') return null;
@@ -668,31 +696,41 @@ function activityClientName(record: ActivityRecord, contactNames: Map<string, st
 }
 
 function activityAgentName(record: ActivityRecord, agentNames: Map<string, string>): string | null {
-  const direct = recordString(record, ['agent_name', 'manager_name', 'user_name', 'author_name']);
+  const direct = recordString(record, ['agent_name', 'manager_name', 'user_name', 'author_name', 'actor_name', 'employee_name', 'created_by_name']);
   if (direct) return direct;
   for (const key of ['agent', 'manager', 'user', 'author']) {
     const name = nestedName(record[key]);
     if (name) return name;
   }
-  const agentId = recordString(record, ['agent_id', 'manager_id', 'user_id', 'author_id', 'actor_id', 'employee_id']);
+  const agentId = recordString(record, ['agent_id', 'manager_id', 'user_id', 'author_id', 'actor_id', 'employee_id', 'created_by', 'created_by_id']);
   return agentId ? agentNames.get(agentId) || null : null;
 }
 
 function activityTimestamp(record: ActivityRecord): string | null {
-  const raw = recordString(record, ['created_at', 'occurred_at', 'timestamp', 'date', 'createdAt', 'occurredAt', 'logged_at', 'inserted_at', 'updated_at']);
-  if (!raw || Number.isNaN(Date.parse(raw))) return null;
-  return new Date(raw).toISOString();
+  const keys = ['created_at', 'occurred_at', 'timestamp', 'date', 'createdAt', 'occurredAt', 'logged_at', 'inserted_at', 'updated_at'];
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'number') {
+      const timestamp = value > 100000000000 ? value : value * 1000;
+      const date = new Date(timestamp);
+      if (!Number.isNaN(date.getTime())) return date.toISOString();
+    }
+    if (typeof value === 'string' && value.trim() && !Number.isNaN(Date.parse(value))) {
+      return new Date(value).toISOString();
+    }
+  }
+  return null;
 }
 
 function activityAction(record: ActivityRecord): string {
-  const raw = recordString(record, ['activity_type', 'event_type', 'type', 'action', 'kind', 'event', 'activity'])?.toLowerCase() || '';
+  const raw = recordString(record, ['activity_type', 'event_type', 'type', 'action', 'kind', 'event', 'activity', '_source_table'])?.toLowerCase() || '';
   if (raw.includes('telegram')) return 'Написал клиенту в Telegram';
   if (raw.includes('whatsapp')) return 'Написал клиенту в WhatsApp';
   if (raw.includes('call') || raw.includes('phone') || raw.includes('звон')) return 'Позвонил клиенту';
-  if (raw.includes('comment') || raw.includes('note')) return 'Добавил комментарий';
-  if (raw.includes('message')) return 'Написал клиенту';
-  if (raw.includes('status')) return 'Изменил статус клиента';
-  if (raw.includes('assign')) return 'Изменил менеджера клиента';
+  if (raw.includes('comment') || raw.includes('note') || raw.includes('коммент') || raw.includes('заметк')) return 'Добавил комментарий';
+  if (raw.includes('message') || raw.includes('сообщ')) return 'Написал клиенту';
+  if (raw.includes('status') || raw.includes('статус')) return 'Изменил статус клиента';
+  if (raw.includes('assign') || raw.includes('назнач')) return 'Изменил менеджера клиента';
   return 'Совершил действие';
 }
 
@@ -704,7 +742,7 @@ async function discoverActivityTables(): Promise<string[]> {
     const paths = schema?.paths && typeof schema.paths === 'object' ? Object.keys(schema.paths) : [];
     return paths
       .map((path) => path.replace(/^\//, ''))
-      .filter((table) => /^[A-Za-z0-9_]+$/.test(table) && /activ|event|log|comment|note|call|message|communicat/i.test(table));
+      .filter((table) => /^[A-Za-z0-9_]+$/.test(table) && /activ|event|log|comment|note|call|message|communicat|audit|histor|interact|timeline|action/i.test(table));
   } catch {
     return [];
   }
@@ -728,6 +766,18 @@ async function fetchTargetActivityTable(table: string): Promise<ActivityRecord[]
   return rows as ActivityRecord[];
 }
 
+async function fetchActivityTable(table: string): Promise<ActivityRecord[]> {
+  try {
+    return await fetchTargetActivityTable(table);
+  } catch (directError) {
+    try {
+      return (await callCrmData({ op: 'select', table, select: '*' })) as ActivityRecord[];
+    } catch {
+      throw directError;
+    }
+  }
+}
+
 async function fetchActivityRecords(): Promise<ActivityRecord[]> {
   const discoveredTables = await discoverActivityTables();
   const tables = Array.from(new Set([...activityTables, ...discoveredTables]));
@@ -737,8 +787,8 @@ async function fetchActivityRecords(): Promise<ActivityRecord[]> {
 
   for (const table of tables) {
     try {
-      const rows = await fetchTargetActivityTable(table);
-      records.push(...rows);
+      const rows = await fetchActivityTable(table);
+      records.push(...rows.map((row) => ({ ...row, _source_table: table })));
     } catch (error) {
       lastError = error;
       if (!(error as { notFound?: boolean }).notFound) hasNonNotFoundError = true;
@@ -788,8 +838,8 @@ async function activities(body: Record<string, unknown>) {
   return records
     .map((record, index) => {
       const occurredAt = activityTimestamp(record);
-      const agentName = activityAgentName(record, agentNames);
-      if (!occurredAt || !agentName) return null;
+      const agentName = activityAgentName(record, agentNames) || 'Менеджер';
+      if (!occurredAt) return null;
       const clientName = activityClientName(record, contactNames);
       const recordId = recordString(record, ['id', 'activity_id']) || `${agentName}-${occurredAt}-${index}`;
       return {
