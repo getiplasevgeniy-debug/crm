@@ -636,7 +636,7 @@ async function myAnalytics(authInfo: AuthInfo, body: Record<string, unknown>) {
 
 type ActivityRecord = Record<string, unknown>;
 
-const activityTables = ['activities', 'activity_logs', 'activity_log', 'contact_activities'];
+const activityTables = ['activities', 'activity_logs', 'activity_log', 'contact_activities', 'contact_activity', 'actions', 'crm_activities'];
 
 function nestedName(value: unknown): string | null {
   if (!value || typeof value !== 'object') return null;
@@ -652,14 +652,19 @@ function recordString(record: ActivityRecord, keys: string[]): string | null {
   return null;
 }
 
-function activityClientName(record: ActivityRecord): string | null {
-  const direct = recordString(record, ['contact_name', 'client_name', 'customer_name', 'lead_name']);
+function activityContactId(record: ActivityRecord): string | null {
+  return recordString(record, ['contact_id', 'client_id', 'customer_id', 'lead_id']);
+}
+
+function activityClientName(record: ActivityRecord, contactNames: Map<string, string>): string | null {
+  const direct = recordString(record, ['contact_name', 'client_name', 'customer_name', 'lead_name', 'contactName', 'customerName']);
   if (direct) return direct;
   for (const key of ['contact', 'client', 'customer', 'lead']) {
     const name = nestedName(record[key]);
     if (name) return name;
   }
-  return null;
+  const contactId = activityContactId(record);
+  return contactId ? contactNames.get(contactId) || null : null;
 }
 
 function activityAgentName(record: ActivityRecord, agentNames: Map<string, string>): string | null {
@@ -669,18 +674,18 @@ function activityAgentName(record: ActivityRecord, agentNames: Map<string, strin
     const name = nestedName(record[key]);
     if (name) return name;
   }
-  const agentId = recordString(record, ['agent_id', 'manager_id', 'user_id', 'author_id']);
+  const agentId = recordString(record, ['agent_id', 'manager_id', 'user_id', 'author_id', 'actor_id', 'employee_id']);
   return agentId ? agentNames.get(agentId) || null : null;
 }
 
 function activityTimestamp(record: ActivityRecord): string | null {
-  const raw = recordString(record, ['created_at', 'occurred_at', 'timestamp', 'date', 'createdAt', 'updated_at']);
+  const raw = recordString(record, ['created_at', 'occurred_at', 'timestamp', 'date', 'createdAt', 'occurredAt', 'logged_at', 'inserted_at', 'updated_at']);
   if (!raw || Number.isNaN(Date.parse(raw))) return null;
   return new Date(raw).toISOString();
 }
 
 function activityAction(record: ActivityRecord): string {
-  const raw = recordString(record, ['activity_type', 'event_type', 'type', 'action', 'kind'])?.toLowerCase() || '';
+  const raw = recordString(record, ['activity_type', 'event_type', 'type', 'action', 'kind', 'event', 'activity'])?.toLowerCase() || '';
   if (raw.includes('telegram')) return 'Написал клиенту в Telegram';
   if (raw.includes('whatsapp')) return 'Написал клиенту в WhatsApp';
   if (raw.includes('call') || raw.includes('phone') || raw.includes('звон')) return 'Позвонил клиенту';
@@ -691,27 +696,78 @@ function activityAction(record: ActivityRecord): string {
   return 'Совершил действие';
 }
 
+async function discoverActivityTables(): Promise<string[]> {
+  try {
+    const response = await fetch(`${targetUrl}/rest/v1/`, { headers: targetHeaders() });
+    if (!response.ok) return [];
+    const schema = await response.json();
+    const paths = schema?.paths && typeof schema.paths === 'object' ? Object.keys(schema.paths) : [];
+    return paths
+      .map((path) => path.replace(/^\//, ''))
+      .filter((table) => /^[A-Za-z0-9_]+$/.test(table) && /activ|event|log|comment|note|call|message|communicat/i.test(table));
+  } catch {
+    return [];
+  }
+}
+
+async function fetchTargetActivityTable(table: string): Promise<ActivityRecord[]> {
+  const response = await fetch(`${targetUrl}/rest/v1/${table}?select=*`, { headers: targetHeaders() });
+  const responseText = await response.text().catch(() => '');
+  if (!response.ok) {
+    const error = new Error(`Таблица активности ${table} недоступна (${response.status})`) as Error & { notFound?: boolean };
+    error.notFound = response.status === 404;
+    throw error;
+  }
+  let rows: unknown;
+  try {
+    rows = responseText ? JSON.parse(responseText) : [];
+  } catch {
+    throw new Error(`Вторая CRM вернула некорректную активность из ${table}`);
+  }
+  if (!Array.isArray(rows)) throw new Error(`Вторая CRM вернула некорректную активность из ${table}`);
+  return rows as ActivityRecord[];
+}
+
 async function fetchActivityRecords(): Promise<ActivityRecord[]> {
+  const discoveredTables = await discoverActivityTables();
+  const tables = Array.from(new Set([...activityTables, ...discoveredTables]));
   let lastError: unknown = null;
+  let hasNonNotFoundError = false;
   const records: ActivityRecord[] = [];
 
-  for (const table of activityTables) {
+  for (const table of tables) {
     try {
-      const rows = await callCrmData({
-        op: 'select',
-        table,
-        select: '*',
-        order: 'created_at.desc',
-        limit: 500,
-      });
-      records.push(...(rows as ActivityRecord[]));
+      const rows = await fetchTargetActivityTable(table);
+      records.push(...rows);
     } catch (error) {
       lastError = error;
+      if (!(error as { notFound?: boolean }).notFound) hasNonNotFoundError = true;
     }
   }
 
-  if (records.length === 0 && lastError) throw lastError;
+  if (records.length === 0 && hasNonNotFoundError && lastError) throw lastError;
   return records;
+}
+
+async function fetchActivityContactNames(records: ActivityRecord[]): Promise<Map<string, string>> {
+  const contactIds = Array.from(new Set(records.map(activityContactId).filter((id): id is string => Boolean(id))));
+  const names = new Map<string, string>();
+  for (let i = 0; i < contactIds.length; i += 100) {
+    const chunk = contactIds.slice(i, i + 100);
+    const params = new URLSearchParams({ select: 'id,name', id: `in.(${chunk.join(',')})` });
+    try {
+      const response = await fetch(`${targetUrl}/rest/v1/contacts?${params.toString()}`, { headers: targetHeaders() });
+      if (!response.ok) continue;
+      const rows = await response.json();
+      if (!Array.isArray(rows)) continue;
+      for (const row of rows as Array<{ id?: unknown; name?: unknown }>) {
+        if (typeof row.id === 'string' && typeof row.name === 'string' && row.name.trim()) names.set(row.id, row.name.trim());
+      }
+    } catch {
+      continue;
+    }
+  }
+  return names;
 }
 
 async function activities(body: Record<string, unknown>) {
@@ -726,6 +782,7 @@ async function activities(body: Record<string, unknown>) {
       .filter((agent) => typeof agent.id === 'string' && typeof agent.name === 'string')
       .map((agent) => [agent.id as string, agent.name as string]),
   );
+  const contactNames = await fetchActivityContactNames(records);
   const seen = new Set<string>();
 
   return records
@@ -733,7 +790,7 @@ async function activities(body: Record<string, unknown>) {
       const occurredAt = activityTimestamp(record);
       const agentName = activityAgentName(record, agentNames);
       if (!occurredAt || !agentName) return null;
-      const clientName = activityClientName(record);
+      const clientName = activityClientName(record, contactNames);
       const recordId = recordString(record, ['id', 'activity_id']) || `${agentName}-${occurredAt}-${index}`;
       return {
         id: recordId,
