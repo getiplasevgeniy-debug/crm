@@ -89,6 +89,7 @@ export const formatDueDate = (dateStr: string): string => {
 };
 
 export const toKyivISODate = (dateStr: string): string => {
-  const d = new Date(dateStr);
-  return toKyivISO(d);
+  const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return '';
+  return new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).toISOString();
 };

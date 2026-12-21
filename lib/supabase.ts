@@ -51,6 +51,15 @@ export type SalaryAdjustment = {
   created_at: string;
 };
 
+export type ManagerTarget = {
+  id: string;
+  manager_id: string;
+  month: string;
+  target_amount: number;
+  created_at: string;
+  updated_at: string;
+};
+
 export type LedgerEntry = {
   id: string;
   type: 'income' | 'expense';
