@@ -1,7 +1,7 @@
 import { ReactNode, useState } from 'react';
 import { Modal, Pressable, ScrollView, View, StyleSheet, SafeAreaView, Text, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
-import { BarChart3, Bell, Gift, LineChart, Menu, PlugZap, Users, UsersRound, Wallet, ArrowDownCircle, UserPlus, X } from 'lucide-react-native';
+import { BarChart3, Bell, Gift, LineChart, Menu, PlugZap, Target, Users, UsersRound, Wallet, ArrowDownCircle, UserPlus, X } from 'lucide-react-native';
 import { colors } from '@/lib/theme';
 import { useAuth } from '@/lib/auth';
 import { checkExternalConnection } from '@/lib/externalCrm';
@@ -27,6 +27,7 @@ const adminMenu: MenuItem[] = [
   { label: 'Транзакции', path: '/transactions', icon: ArrowDownCircle },
   { label: 'Бонусы', path: '/bonuses', icon: Gift },
   { label: 'Зарплаты', path: '/salaries', icon: Wallet },
+  { label: 'Таргеты', path: '/targets', icon: Target },
   { label: 'Кошельки', path: '/wallets', icon: Wallet },
   { label: 'Напоминания', path: '/reminders', icon: Bell },
   { label: 'Аудит', path: '/audit', icon: BarChart3 },
@@ -39,6 +40,7 @@ const managerMenu: MenuItem[] = [
   { label: 'Транзакции', path: '/transactions', icon: ArrowDownCircle },
   { label: 'Бонусы', path: '/bonuses', icon: Gift },
   { label: 'Зарплаты', path: '/salaries', icon: Wallet },
+  { label: 'Таргеты', path: '/targets', icon: Target },
 ];
 
 export function ScreenHeader({ children, title, subtitle, loading, right }: Props) {
