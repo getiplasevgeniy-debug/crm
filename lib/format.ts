@@ -1,13 +1,27 @@
 const APP_TZ = 'Europe/Chisinau';
 
+const getAppDateParts = (date: Date = new Date()): { year: number; month: number; day: number } => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: APP_TZ,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(date);
+  return {
+    year: Number(parts.find((part) => part.type === 'year')?.value),
+    month: Number(parts.find((part) => part.type === 'month')?.value),
+    day: Number(parts.find((part) => part.type === 'day')?.value),
+  };
+};
+
 const nowInAppTz = (): Date => {
-  const str = new Date().toLocaleString('sv-SE', { timeZone: APP_TZ });
-  return new Date(str);
+  const { year, month, day } = getAppDateParts();
+  return new Date(Date.UTC(year, month - 1, day));
 };
 
 const toAppTzISO = (date: Date): string => {
-  const str = date.toLocaleString('sv-SE', { timeZone: APP_TZ });
-  return new Date(str).toISOString();
+  const { year, month, day } = getAppDateParts(date);
+  return new Date(Date.UTC(year, month - 1, day, 12, 0, 0)).toISOString();
 };
 
 export const formatMoney = (amount: number): string => {
@@ -75,7 +89,8 @@ export const generateMonthKeys = (count: number): string[] => {
 };
 
 export const getChisinauToday = (): string => {
-  return toAppTzISO(nowInAppTz()).slice(0, 10);
+  const { year, month, day } = getAppDateParts();
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 };
 
 export const formatDueDate = (dateStr: string): string => {
@@ -102,7 +117,10 @@ export const toChisinauISODate = (dateStr: string): string => {
     return new Date().toISOString();
   }
   const [y, m, d] = iso.split('-').map(Number);
-  if (!y || !m || !d || m > 12 || d > 31) return new Date().toISOString();
+  const parsed = new Date(Date.UTC(y, m - 1, d));
+  if (!y || !m || !d || m > 12 || d > 31 || parsed.getUTCFullYear() !== y || parsed.getUTCMonth() + 1 !== m || parsed.getUTCDate() !== d) {
+    return new Date().toISOString();
+  }
   if (iso === getChisinauToday()) return new Date().toISOString();
   return new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).toISOString();
 };

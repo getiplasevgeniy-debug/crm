@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, Alert } from 'react-native';
 import { supabase, Manager, Bonus } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
-import { formatMoney, formatDate, currentMonthKey, getMonthRange, defaultDateForMonth, toChisinauISODate } from '@/lib/format';
+import { formatMoney, formatDate, currentMonthKey, getMonthRange, defaultDateForMonth, getChisinauToday, toChisinauISODate } from '@/lib/format';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { SheetModal } from '@/components/SheetModal';
 import { LabeledInput } from '@/components/LabeledInput';
@@ -90,12 +90,20 @@ export default function BonusesScreen() {
     }
 
     setSaving(true);
-    const { error: err } = await supabase.from('bonuses').insert({
+    const bonus: {
+      manager_id: string;
+      amount: number;
+      description: string | null;
+      created_at?: string;
+    } = {
       manager_id: selectedManager,
       amount: amt,
       description: description.trim() || null,
-      created_at: toChisinauISODate(entryDate),
-    });
+    };
+    if (entryDate !== getChisinauToday()) {
+      bonus.created_at = toChisinauISODate(entryDate);
+    }
+    const { error: err } = await supabase.from('bonuses').insert(bonus);
 
     if (err) {
       alertDialog('Ошибка', err.message);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase, Manager } from '@/lib/supabase';
-import { defaultDateForMonth, toChisinauISODate } from '@/lib/format';
+import { defaultDateForMonth, getChisinauToday, toChisinauISODate } from '@/lib/format';
 import { alertDialog } from '@/lib/confirm';
 import { SheetModal } from '@/components/SheetModal';
 import { LabeledInput } from '@/components/LabeledInput';
@@ -37,12 +37,20 @@ export function ExtraPayoutModal({ visible, manager, month, onClose, onSaved }: 
     }
 
     setSaving(true);
-    const { error } = await supabase.from('salary_adjustments').insert({
+    const adjustment: {
+      manager_id: string;
+      amount: number;
+      note: string | null;
+      created_at?: string;
+    } = {
       manager_id: manager.id,
       amount: amt,
       note: note.trim() || null,
-      created_at: toChisinauISODate(date),
-    });
+    };
+    if (date !== getChisinauToday()) {
+      adjustment.created_at = toChisinauISODate(date);
+    }
+    const { error } = await supabase.from('salary_adjustments').insert(adjustment);
     setSaving(false);
 
     if (error) {

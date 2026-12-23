@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { supabase, LedgerEntry, Manager } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
-import { formatMoney, formatDate, currentMonthKey, getMonthRange, defaultDateForMonth, toChisinauISODate } from '@/lib/format';
+import { formatMoney, formatDate, currentMonthKey, getMonthRange, defaultDateForMonth, getChisinauToday, toChisinauISODate } from '@/lib/format';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { SheetModal } from '@/components/SheetModal';
 import { LabeledInput } from '@/components/LabeledInput';
@@ -270,13 +270,22 @@ export default function AuditScreen() {
         return;
       }
     } else {
-      const { error: err } = await supabase.from('ledger_entries').insert({
+      const ledgerEntry: {
+        type: 'income' | 'expense';
+        amount: number;
+        comment: string;
+        manager_id: string | null;
+        created_at?: string;
+      } = {
         type: entryType,
         amount: amt,
         comment: comment.trim(),
         manager_id: managerId || null,
-        created_at: toChisinauISODate(entryDate),
-      });
+      };
+      if (entryDate !== getChisinauToday()) {
+        ledgerEntry.created_at = toChisinauISODate(entryDate);
+      }
+      const { error: err } = await supabase.from('ledger_entries').insert(ledgerEntry);
 
       if (err) {
         alertDialog('Ошибка', err.message);

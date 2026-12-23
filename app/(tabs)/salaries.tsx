@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { supabase, Manager, SalaryPayment, SalaryAdjustment } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
-import { formatMoney, formatDate, currentMonthKey, getMonthRange, defaultDateForMonth, toChisinauISODate } from '@/lib/format';
+import { formatMoney, formatDate, currentMonthKey, getMonthRange, defaultDateForMonth, getChisinauToday, toChisinauISODate } from '@/lib/format';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { SheetModal } from '@/components/SheetModal';
 import { LabeledInput } from '@/components/LabeledInput';
@@ -230,12 +230,20 @@ export default function SalariesScreen() {
     }
 
     setSaving(true);
-    const { error: err } = await supabase.from('salary_payments').insert({
+    const payment: {
+      manager_id: string;
+      amount: number;
+      note: string | null;
+      created_at?: string;
+    } = {
       manager_id: payManager.manager.id,
       amount: amt,
       note: payNote.trim() || null,
-      created_at: toChisinauISODate(payDate),
-    });
+    };
+    if (payDate !== getChisinauToday()) {
+      payment.created_at = toChisinauISODate(payDate);
+    }
+    const { error: err } = await supabase.from('salary_payments').insert(payment);
 
     if (err) {
       alertDialog('Ошибка', err.message);

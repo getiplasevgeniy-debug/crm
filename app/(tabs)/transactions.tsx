@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, Alert } from 'react-native';
 import { supabase, Manager, Transaction } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
-import { formatMoney, formatDate, currentMonthKey, getMonthRange, defaultDateForMonth, toChisinauISODate } from '@/lib/format';
+import { formatMoney, formatDate, currentMonthKey, getMonthRange, defaultDateForMonth, getChisinauToday, toChisinauISODate } from '@/lib/format';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { SheetModal } from '@/components/SheetModal';
 import { LabeledInput } from '@/components/LabeledInput';
@@ -119,12 +119,20 @@ export default function TransactionsScreen() {
         return;
       }
     } else {
-      const { error: err } = await supabase.from('transactions').insert({
+      const transaction: {
+        manager_id: string;
+        amount: number;
+        description: string | null;
+        created_at?: string;
+      } = {
         manager_id: selectedManager,
         amount: amt,
         description: description.trim() || null,
-        created_at: toChisinauISODate(entryDate),
-      });
+      };
+      if (entryDate !== getChisinauToday()) {
+        transaction.created_at = toChisinauISODate(entryDate);
+      }
+      const { error: err } = await supabase.from('transactions').insert(transaction);
       if (err) {
         alertDialog('Ошибка', err.message);
         setSaving(false);
