@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
-import { formatDate, getKyivToday, formatDueDate } from '@/lib/format';
+import { formatDate, getChisinauToday, formatDueDate } from '@/lib/format';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { SheetModal } from '@/components/SheetModal';
 import { LabeledInput } from '@/components/LabeledInput';
@@ -36,7 +36,7 @@ export default function RemindersScreen() {
 
   const [modalVisible, setModalVisible] = useState(false);
   const [title, setTitle] = useState('');
-  const [dueDate, setDueDate] = useState(getKyivToday());
+  const [dueDate, setDueDate] = useState(getChisinauToday());
   const [saving, setSaving] = useState(false);
 
   const fetchData = useCallback(async () => {
@@ -88,7 +88,7 @@ export default function RemindersScreen() {
       return;
     }
     setTitle('');
-    setDueDate(getKyivToday());
+    setDueDate(getChisinauToday());
     setModalVisible(false);
     fetchData();
   };
@@ -110,8 +110,8 @@ export default function RemindersScreen() {
   };
 
   const renderItem = ({ item }: { item: Reminder }) => {
-    const overdue = item.due_date < getKyivToday();
-    const isToday = item.due_date === getKyivToday();
+    const overdue = item.due_date < getChisinauToday();
+    const isToday = item.due_date === getChisinauToday();
     return (
       <View style={[styles.card, overdue && styles.cardOverdue]}>
         <View style={[styles.dateBox, (overdue || isToday) && styles.dateBoxAlert]}>

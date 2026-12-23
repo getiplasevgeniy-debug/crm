@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase, Manager } from '@/lib/supabase';
-import { defaultDateForMonth, toKyivISODate } from '@/lib/format';
+import { defaultDateForMonth, toChisinauISODate } from '@/lib/format';
 import { alertDialog } from '@/lib/confirm';
 import { SheetModal } from '@/components/SheetModal';
 import { LabeledInput } from '@/components/LabeledInput';
@@ -41,7 +41,7 @@ export function ExtraPayoutModal({ visible, manager, month, onClose, onSaved }: 
       manager_id: manager.id,
       amount: amt,
       note: note.trim() || null,
-      created_at: toKyivISODate(date),
+      created_at: toChisinauISODate(date),
     });
     setSaving(false);
 

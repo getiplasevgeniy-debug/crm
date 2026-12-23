@@ -1,14 +1,13 @@
-const KYIV_TZ = 'Europe/Kyiv';
+const APP_TZ = 'Europe/Chisinau';
 
-const getKyivDate = (): Date => {
-  const now = new Date();
-  const kyivStr = now.toLocaleString('sv-SE', { timeZone: KYIV_TZ });
-  return new Date(kyivStr);
+const nowInAppTz = (): Date => {
+  const str = new Date().toLocaleString('sv-SE', { timeZone: APP_TZ });
+  return new Date(str);
 };
 
-const toKyivISO = (date: Date): string => {
-  const kyivStr = date.toLocaleString('sv-SE', { timeZone: KYIV_TZ });
-  return new Date(kyivStr).toISOString();
+const toAppTzISO = (date: Date): string => {
+  const str = date.toLocaleString('sv-SE', { timeZone: APP_TZ });
+  return new Date(str).toISOString();
 };
 
 export const formatMoney = (amount: number): string => {
@@ -26,7 +25,7 @@ export const formatDate = (iso: string): string => {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: KYIV_TZ,
+    timeZone: APP_TZ,
   });
 };
 
@@ -44,30 +43,30 @@ export const monthLabel = (key: string): string => {
   return `${MONTH_NAMES[m - 1]} ${y}`;
 };
 
-export const currentMonthKey = (): string => monthKey(getKyivDate());
+export const currentMonthKey = (): string => monthKey(nowInAppTz());
 
 export const getMonthRange = (key: string): { start: string; end: string } => {
   const [y, m] = key.split('-').map(Number);
   const start = new Date(y, m - 1, 1);
   const end = new Date(y, m, 1);
   return {
-    start: toKyivISO(start),
-    end: toKyivISO(end),
+    start: toAppTzISO(start),
+    end: toAppTzISO(end),
   };
 };
 
 export const defaultDateForMonth = (monthKeyStr: string): string => {
   const [y, m] = monthKeyStr.split('-').map(Number);
-  const kyivNow = getKyivDate();
+  const now = nowInAppTz();
   const lastDay = new Date(y, m, 0).getDate();
-  const day = (y === kyivNow.getFullYear() && m === kyivNow.getMonth() + 1) ? kyivNow.getDate() : lastDay;
+  const day = (y === now.getFullYear() && m === now.getMonth() + 1) ? now.getDate() : lastDay;
   const d = new Date(y, m - 1, Math.min(day, lastDay));
-  return toKyivISO(d).slice(0, 10);
+  return toAppTzISO(d).slice(0, 10);
 };
 
 export const generateMonthKeys = (count: number): string[] => {
   const keys: string[] = [];
-  const now = getKyivDate();
+  const now = nowInAppTz();
   for (let i = 0; i < count; i++) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     keys.push(monthKey(d));
@@ -75,8 +74,8 @@ export const generateMonthKeys = (count: number): string[] => {
   return keys;
 };
 
-export const getKyivToday = (): string => {
-  return toKyivISO(getKyivDate()).slice(0, 10);
+export const getChisinauToday = (): string => {
+  return toAppTzISO(nowInAppTz()).slice(0, 10);
 };
 
 export const formatDueDate = (dateStr: string): string => {
@@ -88,8 +87,22 @@ export const formatDueDate = (dateStr: string): string => {
   });
 };
 
-export const toKyivISODate = (dateStr: string): string => {
-  const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
-  if (!y || !m || !d) return '';
+// Accepts "YYYY-MM-DD" or "DD.MM.YYYY"; records made today keep the real
+// current time instead of a fixed noon timestamp.
+export const toChisinauISODate = (dateStr: string): string => {
+  const trimmed = dateStr.trim();
+  let iso = '';
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  const ruMatch = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(trimmed);
+  if (isoMatch) {
+    iso = trimmed;
+  } else if (ruMatch) {
+    iso = `${ruMatch[3]}-${ruMatch[2]}-${ruMatch[1]}`;
+  } else {
+    return new Date().toISOString();
+  }
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d || m > 12 || d > 31) return new Date().toISOString();
+  if (iso === getChisinauToday()) return new Date().toISOString();
   return new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).toISOString();
 };
